@@ -313,6 +313,16 @@ class ABM_Model(Model):
         
                 if u < threshold_cd8:
                     new_cd8 = CD8TCell(self._next_id(), self, diff_state=CD8DiffState.CD8TACTIVATED)
+                    if random.random() < P.f_CD8_rec_primed:
+                        # Exhaustion-primed recruit (chronically primed in the draining lymph node):
+                        # PD-1 high with partial exhaustion BELOW the counting threshold, so it still
+                        # needs tumor contact here to become exhausted
+                        new_cd8.primed = True
+                        new_cd8.can_exhaust = True
+                        new_cd8.pd1 = 1.0
+                        new_cd8.exhaustion_level = random.uniform(0.0, P.exhaustion_threshold_eff)
+                        new_cd8.exhaustion_signal = new_cd8.exhaustion_level
+                        new_cd8._update_exhaustion_state()
 
                     self.grid.place_agent(new_cd8, (x, y))
                     self.schedule.add(new_cd8)
@@ -494,14 +504,32 @@ class ABM_Model(Model):
         # --- b) CD8+ T cells ---
         for _ in range(min(initial_CD8Tcells, len(all_positions))):
             pos = all_positions.pop()
-            cd8tcell = CD8TCell(self._next_id(), self)
+            if random.random() < P.f_CD8_init_exhausted:
+                # Pre-existing, chronically stimulated CD8 (established tumor): activated,
+                # already past commitment, PD-1 high, exhaustion above the counting threshold
+                cd8tcell = CD8TCell(self._next_id(), self, diff_state=CD8DiffState.CD8TACTIVATED)
+                cd8tcell.commitment_checked = True
+                cd8tcell.can_exhaust = True
+                cd8tcell.pd1 = 1.0
+                cd8tcell.exhaustion_level = random.uniform(P.exhaustion_threshold_eff, 1.0)
+                cd8tcell.exhaustion_signal = cd8tcell.exhaustion_level
+                cd8tcell._update_exhaustion_state()
+            else:
+                cd8tcell = CD8TCell(self._next_id(), self)
             self.grid.place_agent(cd8tcell, pos)
             self.schedule.add(cd8tcell)
     
         # --- c) CD4+ T cells ---
         for _ in range(min(initial_CD4Tcells, len(all_positions))):
             pos = all_positions.pop()
-            cd4tcell = CD4TCell(self._next_id(), self)
+            if random.random() < P.f_CD4_init_diff:
+                # Pre-existing differentiated CD4 (established tumor), split as in recruitment
+                if random.random() < P.TCD4_Treg_frac:
+                    cd4tcell = CD4TCell(self._next_id(), self, diff_state=CD4DiffState.CD4TREG)
+                else:
+                    cd4tcell = CD4TCell(self._next_id(), self, diff_state=CD4DiffState.CD4THELPER)
+            else:
+                cd4tcell = CD4TCell(self._next_id(), self)
             self.grid.place_agent(cd4tcell, pos)
             self.schedule.add(cd4tcell)
     
