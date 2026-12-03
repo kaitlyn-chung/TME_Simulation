@@ -117,6 +117,8 @@ TCD8_prolif_IL2th = TCD8_prolif_IL2th_mass * 1.25e-10 * Avogadro_No / MW_IL2 # s
 TCD8_div_Interval = 43200 # sec = 12h
 TCD8_div_limit_effector = 8 # higher division limit for clonal expansion
 TCD8_div_limit_memory = 4
+k_TCD8_killing = 1.16e-5 # cell/sec = 1 cell/day
+MDSC_supp_max = 0.8 # maximum suppression of TCD8 killing by MDSC
 k_cytokine_CD8 = 1e-5 # 1/sec, rate of becoming fully active once TCR signal is above threshold
 TCD8_kill_cooldown = 2*3600 # sec, two hours to cooldown
 
@@ -191,11 +193,18 @@ k_PD1_upregulation      = 1e-5       # 1/(molecules/grid * sec) — scales with 
 k_PD1_decay             = 1e-6        # 1/sec, decay when unstimulated
 
 # --- PD-1:PD-L1 interaction & exhaustion ---
-k_PD1_signaling         = 2e-5        # 1/sec, exhaustion signal accumulation rate
+k_PD1_signaling         = 2e-5        # 1/sec per tumor contact, exhaustion signal accumulation (x (w_TCR_exhaustion + PD-1·PD-L1))
 k_exhaustion_rate       = 1e-5        # 1/sec, exhaustion_level tracks signal
 k_exhaustion_recovery   = 5e-7        # 1/sec, partial recovery rate
+w_TCR_exhaustion        = 1.0         # weight of antigen (TCR) contact in exhaustion signal, relative to PD-1·PD-L1
+terminal_kill_factor    = 0.25        # killing multiplier for terminally exhausted CD8
 
 exhaustion_threshold_eff = 0.3
 exhaustion_threshold_term = 0.70
 
 how_exhausted = 0.8
+
+# --- Established-tumor initial conditions (0 = all initial T cells naive, original behaviour) ---
+f_CD8_init_exhausted = 0.0   # fraction of initial CD8s seeded activated + exhausted (level in [threshold_eff, 1])
+f_CD4_init_diff      = 0.0   # fraction of initial CD4s seeded differentiated (Treg w.p. TCD4_Treg_frac, else helper)
+f_CD8_rec_primed     = 0.0   # fraction of recruited CD8s that arrive exhaustion-primed (PD-1 high, level in [0, threshold_eff))
