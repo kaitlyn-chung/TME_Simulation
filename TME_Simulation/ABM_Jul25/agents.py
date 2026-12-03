@@ -284,6 +284,7 @@ class CD8TCell(Agent):
         self.can_exhaust = False
         if random.random() < P.how_exhausted:
             self.can_exhaust = True
+        self.primed = False   # exhaustion-primed recruit (TCF1+ PD-1+ progenitor from draining lymph node)
 
     def step(self):
         """
@@ -344,7 +345,7 @@ class CD8TCell(Agent):
 
         # Activated cell remains activated (driven by commitment delay) before differentiating
         if self.diff_state == CD8DiffState.CD8TACTIVATED:
-            self.model.IFNg_secretion_map[x, y] += P.IFNg_release * self.model.timestep
+            self.model.IFNg_secretion_map[x, y] += P.IFNg_release * (1 - self.exhaustion_level) * self.model.timestep   # exhausted cells lose IFNg production
             if (self.activation_age > P.cd8_commitment_delay and not self.commitment_checked):
                 self.commitment_checked = True
                 r = random.random()
@@ -383,9 +384,10 @@ class CD8TCell(Agent):
 
             self.pd1 = np.clip(self.pd1, P.PD1_baseline, 1.0)
 
-            # Chronic PD1 signaling from neighboring cancer cells drives exhaustion
+            # Chronic antigen (TCR) stimulation from neighboring cancer cells drives exhaustion;
+            # PD-1/PD-L1 engagement amplifies it but is not required
             if self.diff_state != CD8DiffState.CD8TNAIVE:
-                
+
                 chronic_signal = 0.0
 
                 neighbors = self.model.grid.get_neighborhood(
@@ -399,12 +401,11 @@ class CD8TCell(Agent):
                     occupant = self.model.grid[nx][ny]
 
                     if (isinstance(occupant, CancerCell) and occupant.alive):
-                        chronic_signal += occupant.pdl1
-                
+                        chronic_signal += P.w_TCR_exhaustion + self.pd1 * occupant.pdl1   # antigen contact x (w_TCR + PD-1·PD-L1)
+
                 # Exhaustion signal
                 self.exhaustion_signal += (
                                 P.k_PD1_signaling
-                                * self.pd1
                                 * chronic_signal
                                 - P.k_exhaustion_recovery
                                 * self.exhaustion_signal
@@ -475,6 +476,11 @@ class CD8TCell(Agent):
         pass
 
     def _update_exhaustion_state(self):
+        # Terminal exhaustion is stable (epigenetically fixed): once reached, no recovery of
+        # state or level. Intermediate cells can still recover via k_exhaustion_recovery.
+        if self.exhaustion_state == CD8ExhaustionState.CD8TTERMINAL:
+            self.exhaustion_level = max(self.exhaustion_level, P.exhaustion_threshold_term)
+            return
         if self.exhaustion_level <= P.exhaustion_threshold_eff:
             self.exhaustion_state = CD8ExhaustionState.CD8TPD1NEG
         elif self.exhaustion_level <= P.exhaustion_threshold_term:
@@ -509,6 +515,7 @@ class CD8TCell(Agent):
             daughter.exhaustion_level = self.exhaustion_level
             daughter.exhaustion_signal = self.exhaustion_signal
             daughter.can_exhaust = self.can_exhaust
+            daughter.primed = self.primed
             daughter.pd1 = self.pd1
 
         self.model.grid.place_agent(daughter, new_pos)
@@ -608,7 +615,7 @@ class CD8TCell(Agent):
         cancer_neigh = self.model.grid.get_neighborhood((tx, ty), moore=True, include_center=False)
         
         N_CD8 = 0
-        # N_MDSC = 0
+        N_MDSC = 0
         # N_M1 = 0
         N_totNeighbor = len(cancer_neigh)
 
@@ -620,47 +627,36 @@ class CD8TCell(Agent):
 
             if isinstance(occupant, CD8TCell) and occupant.alive:
                 N_CD8 += 1
-            # elif isinstance(occupant, MDSC) and occupant.alive:
-            #     N_MDSC += 1
+            elif isinstance(occupant, MDSC) and occupant.alive:
+                N_MDSC += 1
             # elif isinstance(occupant, Macrophage) and occupant.alive and occupant.subtype == MacSubtype.M1:
             #     N_M1 += 1  # M1 macrophages contribute to tumor killing
 
         frac_CD8 = N_CD8 / float(N_totNeighbor) if N_totNeighbor > 0 else 0.0
-        # frac_M1 = N_M1 / float(N_totNeighbor) if N_totNeighbor > 0 else 0.0
 
         # ---- Local suppression ----
         x, y = self.pos
-        # local_Arg1 = self.model.Arg1_field[x, y]
 
-        # local_NO   = self.model.NO_field[x, y]
-
-        # local_NO, local_Arg1 = [x if np.isfinite(x) else 0.0 for x in (local_NO, local_Arg1)]
-
-        # H_Arg1 = local_Arg1 / (local_Arg1 + P.IC50_Arg1_TCD8)
-
-        # H_NO   = local_NO   / (local_NO   + P.IC50_NO_TCD8)
-
-        # H_MDSC = N_MDSC / (N_MDSC**P.n_hill_MDSC_TCD8 + P.k_hill_MDSC_TCD8**P.n_hill_MDSC_TCD8)
+        H_MDSC = N_MDSC / (N_MDSC**P.n_hill_MDSC_TCD8 + P.k_hill_MDSC_TCD8**P.n_hill_MDSC_TCD8)
 
         H_PD1 = self.exhaustion_level
 
         # # ---- Killing rate ----
-        p_kill = (frac_CD8
-            # * frac_M1
-            # * (1.0 - H_MDSC)
-            # * (1.0 - H_Arg1)
-        )
+        # Expected kills this step (rate x timestep); converted to a probability below
+        p_kill = P.k_TCD8_killing * self.model.timestep * (frac_CD8 * (1.0 - P.MDSC_supp_max * H_MDSC))
 
         if P.how_exhausted > 0:
             p_kill *= (1-H_PD1)
 
-        if self.diff_state == CD8DiffState.CD8TACTIVATED:
+        if (self.diff_state == CD8DiffState.CD8TACTIVATED
+                and self.exhaustion_state == CD8ExhaustionState.CD8TPD1NEG
+                and not self.primed):   # boost only for fresh, non-exhausted effectors
             p_kill *= 2.0
 
         if self.exhaustion_state == CD8ExhaustionState.CD8TTERMINAL:
-            p_kill *= 0.25
+            p_kill *= P.terminal_kill_factor
         
-        p_kill = min(p_kill, 1)
+        p_kill = 1.0 - math.exp(-p_kill)
 
         if random.random() < p_kill:
             target.alive = False
