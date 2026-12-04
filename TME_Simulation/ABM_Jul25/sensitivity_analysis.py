@@ -55,6 +55,9 @@ import ABM_Jul25.params as P
 # centered:     (param_name, "centered", pct_range, lo_clip, hi_clip, is_int)
 # shifted:      (param_name, "shifted", shift_center, pct_range, lo_clip, hi_clip, is_int)
 # explicit:     (param_name, "explicit", low_value, high_value, lo_clip, hi_clip, is_int)
+# log10:        (param_name, "log10", log10_low, log10_high, lo_clip, hi_clip, is_int)
+#               sampled uniformly in log10 space (as in the ABC prior); run_abm applies 10**x
+# Parameters also in the ABC prior (ABM_Validation/abc_smc_tme.py PRIOR) use the same ranges.
 
 # NOTE: diffusion coefficients, decay rates, molecular weights, and mass-based
 # release rates are excluded — those are fixed by biophysics/literature, not
@@ -63,32 +66,34 @@ import ABM_Jul25.params as P
 PARAM_SPECS = [
 
     # --- Cancer ---
-    ('CancerCell_stemGrowthRate',      'centered', 1.0, 0.0, None, False),
+    ('CancerCell_stemGrowthRate',      'log10', -7, -6, None, None, False),     # ABC prior
     ('CancerCell_asymDivProb',         'centered', 0.3, 0.0, 1.0, False),
-    ('CancerCell_progGrowthRate',      'centered', 1.0, 0.0, None, False),
+    ('CancerCell_progGrowthRate',      'log10', -7, -6, None, None, False),     # was ABC prior; fixed at log10 -6.5 in ABC
     ('CancerCell_progDivMax',          'centered', 1.0, 2, 15, True),
     ('CancerCell_senescentDeathRate',  'centered', 1.0, 0.0, None, False),
     ('CancerCell_stemMoveProb',        'centered', 0.5, 0.0, 1.0, False),
     ('CancerCell_MoveProb',            'centered', 0.5, 0.0, 1.0, False),
 
     # --- CD8 ---
-    ('cd8_commitment_delay',           'centered', 1.0, 0.0, None, False),
+    ('cd8_commitment_delay',           'log10', 3, 7, None, None, False),       # was ABC prior; fixed at params.py default (5 d) in ABC
     ('p_memory_diff',                  'centered', 1.0, 0.0, 1.0, False),
     ('TCD8_div_Interval',              'centered', 1.0, 0.0, None, False),
-    ('TCD8_div_limit_effector',        'centered', 1.0, 2, 20, True),
+    ('TCD8_div_limit_effector',        'centered', 1.0, 2, 20, True),   # ABC prior (2-16)
     ('TCD8_div_limit_memory',          'centered', 1.0, 1, 10, True),
 
-    ('k_TCR_activation',               'centered', 1.0, 0.0, None, False),
+    ('k_TCR_activation',               'log10', -6, -4, None, None, False),     # ABC prior
     ('k_cytokine_CD8',                 'centered', 1.0, 0.0, None, False),
 
     ('k_hill_MDSC_TCD8',               'centered', 1.0, 1, 6, True),
+    ('MDSC_supp_max',                  'explicit', 0.0, 1.0, 0.0, 1.0, False),   # ABC prior
+    ('k_TCD8_killing',                 'log10', -7, -4.5, None, None, False),  # ABC prior
 
     ('TCD8_kill_cooldown',             'centered', 1.0, 0.0, None, False),
-    ('TCD8_moveProb',                  'centered', 1.0, 0.0, 1.0, False),
+    ('TCD8_moveProb',                  'explicit', 0.5, 1.0, 0.0, 1.0, False),  # ABC prior
 
     # --- CD4 ---
     ('cd4_commitment_delay',           'centered', 1.0, 0.0, None, False),
-    ('TCD4_Treg_frac',                 'centered', 1.0, 0.0, 1.0, False),
+    ('TCD4_Treg_frac',                 'explicit', 0.0, 0.5, 0.0, 1.0, False),   # ABC prior (0-0.5)
     ('k_TCD4_div',                     'centered', 1.0, 0.0, None, False),
 
     ('TCD4_k_Th_diff_Treg',            'centered', 1.0, 0.0, None, False),
@@ -96,7 +101,7 @@ PARAM_SPECS = [
     ('TCD4_div_Interval',              'centered', 1.0, 0.0, None, False),
     ('k_Arg1_Treg_div',                'centered', 1.0, 0.0, None, False),
     ('p_contraction',                  'explicit', 0.0, 1.0, 0.0, 1.0, False),
-    ('TCD4_death_rate',                'centered', 1.0, 0.0, None, False),
+    ('TCD4_death_rate',                'log10', -6, -5, None, None, False),     # ABC prior
     ('TCD4_moveProb',                  'centered', 1.0, 0.0, 1.0, False),
 
     # --- Macrophages ---
@@ -110,30 +115,38 @@ PARAM_SPECS = [
     ('MDSC_moveProb',                 'centered', 1.0, 0.0, 1.0, False),
 
     # --- Recruitment ---
-    ('k_TCD8_rec',                     'centered', 1.0, 0.0, None, False),
-    ('k_TCD4_rec',                     'centered', 1.0, 0.0, None, False),
+    ('k_TCD8_rec',                     'log10', -8, -5, None, None, False),     # ABC prior
+    ('k_TCD4_rec',                     'log10', -7.5, -5.5, None, None, False), # ABC prior
     ('k_MDSC_rec_base',                'centered', 1.0, 0.0, None, False),
     ('k_MDSC_rec_max',                 'centered', 1.0, 0.0, None, False),
-    ('k_Mac_rec',                      'centered', 1.0, 0.0, None, False),
+    ('k_Mac_rec',                      'log10', -10, -8, None, None, False),    # ABC prior
 
-    ('M1_M2_rec_ratio',                'centered', 0.5, 0.0, 1.0, False),
+    ('M1_M2_rec_ratio',                'explicit', 1.0, 2.0, None, None, False), # ABC prior (old hi_clip=1.0 capped a ratio)
 
     # --- PD1 / PDL1 ---
-    ('PDL1_baseline_mean',             'centered', 0.5, 0.0, 1.0, False),
+    ('PDL1_baseline_mean',             'explicit', 0.0, 1.0, 0.0, 1.0, False),  # was ABC prior; fixed at default since antigen SA
     ('PDL1_IFNg_max',                  'centered', 0.5, 0.0, 1.0, False),
 
-    ('k_PDL1_upregulation',            'centered', 1.0, 0.0, None, False),
-    ('k_PD1_upregulation',             'centered', 1.0, 0.0, None, False),
-    ('k_PD1_decay',                    'centered', 1.0, 0.0, None, False),
+    ('k_PDL1_upregulation',            'log10', -8, -6, None, None, False),     # ABC prior
+    ('k_PD1_upregulation',             'log10', -6, -4, None, None, False),     # was ABC prior; fixed at default since antigen SA
 
-    ('k_PD1_signaling',                'centered', 1.0, 0.0, None, False),
+    ('k_PD1_signaling',                'log10', -7, -4, None, None, False),     # ABC prior
     ('k_exhaustion_rate',              'centered', 1.0, 0.0, None, False),
     ('k_exhaustion_recovery',          'centered', 1.0, 0.0, None, False),
+    ('w_TCR_exhaustion',               'explicit', 0.0, 3.0, None, None, False), # 1 = antigen and PD-1·PD-L1 weighted equally
+    ('terminal_kill_factor',           'explicit', 0.05, 1.0, None, None, False),
+    ('k_terminal_commit',              'log10', -6.5, -4.9, None, None, False),  # ABC prior (mean ~37 d to 1 d as progenitor-exhausted)
 
-    ('exhaustion_threshold_eff',       'centered', 0.5, 0.05, 0.95, False),
-    ('exhaustion_threshold_term',      'centered', 0.5, 0.05, 0.95, False),
+    # Non-overlapping, as in the ABC prior, so eff < term in every sample
+    ('exhaustion_threshold_eff',       'explicit', 0.1, 0.35, 0.05, 0.95, False), # ABC prior
+    ('exhaustion_threshold_term',      'explicit', 0.4, 0.8, 0.05, 0.95, False),  # ABC prior
 
-    ('how_exhausted',                  'explicit', 0.0, 1.0, 0.0, 1.0, False),
+    ('how_exhausted',                  'explicit', 0.6, 1.0, 0.0, 1.0, False),   # ABC prior
+
+    # --- Established-tumor initial conditions ---
+    ('f_CD8_init_exhausted',           'explicit', 0.0, 1.0, 0.0, 1.0, False),   # was ABC prior; fixed at 0.5 in ABC
+    ('f_CD4_init_diff',                'explicit', 0.0, 1.0, 0.0, 1.0, False),   # ABC prior
+    ('f_CD8_rec_primed',               'explicit', 0.0, 1.0, 0.0, 1.0, False),   # was ABC prior; fixed at 0 in ABC
 ]
 
 def build_problem(param_specs=PARAM_SPECS):
@@ -187,7 +200,7 @@ def build_problem(param_specs=PARAM_SPECS):
         # --------------------------------------------------
         # User-specified bounds
         # --------------------------------------------------
-        elif range_type == "explicit":
+        elif range_type in ("explicit", "log10"):   # log10: bounds are log10 values
 
             lo, hi, lo_clip, hi_clip, is_int = spec[2:]
 
@@ -329,6 +342,8 @@ def run_abm(param_set: dict, n_replicates: int = 3, seed_offset: int = 0) -> dic
     #    e.g. division counts, Hill neighborhood counts)
     for key, val in param_set.items():
         if hasattr(P, key):
+            if key in LOG_PARAMS:
+                val = 10 ** val
             if INTEGER_PARAMS.get(key, False):
                 val = int(round(val))
             setattr(P, key, val)
@@ -411,19 +426,25 @@ def _compute_summary_stats(model) -> dict:
     # ----------------------------
     # CD8 states
     # ----------------------------
+    # Same definitions as get_final_fractions in ABM_Validation/abc_smc_tme.py:
+    # Naive = diff_state NAIVE; Exhausted = non-naive with exhaustion_level above
+    # exhaustion_threshold_eff (intermediate + terminal, matches CD8_EX + CD8_EX_Proliferating);
+    # Effector = remaining non-naive (matches CD8_EM + CD8_EMRA).
     n_cd8_naive = model.count_cell_type(
         A.CD8TCell,
-        exhaustion_state=A.CD8ExhaustionState.CD8TPD1NEG
+        diff_state=A.CD8DiffState.CD8TNAIVE
     )
 
-    n_cd8_effector = model.count_cell_type(
-        A.CD8TCell,
-        exhaustion_state=A.CD8ExhaustionState.CD8TEFFECTOR
+    n_cd8_exhausted = sum(
+        1 for a in model.schedule.agents
+        if isinstance(a, A.CD8TCell) and getattr(a, "alive", True)
+        and a.diff_state != A.CD8DiffState.CD8TNAIVE
+        and a.exhaustion_level > P.exhaustion_threshold_eff
     )
 
-    n_cd8_exhausted = model.count_cell_type(
-        A.CD8TCell,
-        exhaustion_state=A.CD8ExhaustionState.CD8TTERMINAL
+    n_cd8_effector = max(
+        0,
+        model.count_agents(A.CD8TCell) - n_cd8_naive - n_cd8_exhausted
     )
 
     # ----------------------------
@@ -493,6 +514,7 @@ def _compute_summary_stats(model) -> dict:
 
 
 problem, INTEGER_PARAMS = build_problem(param_specs=PARAM_SPECS)
+LOG_PARAMS = {spec[0] for spec in PARAM_SPECS if spec[1] == "log10"}   # sampled as log10, applied as 10**x
 
 def generate_samples(N: int = 64, seed: int = 42) -> np.ndarray:
     """
