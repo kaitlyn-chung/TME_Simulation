@@ -439,7 +439,8 @@ class CD8TCell(Agent):
                 IL2_threshold = P.TCD8_prolif_IL2th
             
             # Changes threshold based on exhaustion level, more exhausted = higher threshold
-            IL2_threshold *= (1 + self.exhaustion_level)
+            if self.exhaustion_state != CD8ExhaustionState.CD8TEFFECTOR:   # progenitor-exhausted (PD-1+ intermediate) divide without the penalty
+                IL2_threshold *= (1 + self.exhaustion_level)
 
             if self.diff_state == CD8DiffState.CD8TACTIVATED:
                 max_div = P.TCD8_div_limit_effector
@@ -489,7 +490,13 @@ class CD8TCell(Agent):
         elif self.exhaustion_level <= P.exhaustion_threshold_term:
             self.exhaustion_state = CD8ExhaustionState.CD8TEFFECTOR
         else:
-            self.exhaustion_state = CD8ExhaustionState.CD8TTERMINAL
+            # Above the terminal threshold: commit to terminal at rate k_terminal_commit; until then the
+            # cell stays progenitor-exhausted (PD-1+, counted exhausted, can still divide)
+            p_term = 1.0 - math.exp(-P.k_terminal_commit * self.model.timestep)
+            if random.random() < p_term:
+                self.exhaustion_state = CD8ExhaustionState.CD8TTERMINAL
+            else:
+                self.exhaustion_state = CD8ExhaustionState.CD8TEFFECTOR
 
     def _divide_if_possible(self):
         """

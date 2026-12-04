@@ -198,6 +198,7 @@ k_exhaustion_rate       = 1e-5        # 1/sec, exhaustion_level tracks signal
 k_exhaustion_recovery   = 5e-7        # 1/sec, partial recovery rate
 w_TCR_exhaustion        = 1.0         # weight of antigen (TCR) contact in exhaustion signal, relative to PD-1·PD-L1
 terminal_kill_factor    = 0.25        # killing multiplier for terminally exhausted CD8
+k_terminal_commit       = 1/(5*24*3600)  # 1/sec, rate of terminal commitment once level > exhaustion_threshold_term (mean 5 d as progenitor-exhausted; placeholder)
 
 exhaustion_threshold_eff = 0.3
 exhaustion_threshold_term = 0.70
