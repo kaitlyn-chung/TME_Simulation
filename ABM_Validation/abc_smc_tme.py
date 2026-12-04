@@ -33,12 +33,11 @@ from ABM_Jul25.scenarios import DEFAULT_SCENARIOS
 
 # ---------------------------------------------------------------- settings
 DATA = "/athena/cayuga_0014/scratch/kch4018/abm-files/ABM_Validation/Bassez_counts/observed_fractions.csv"
-OUT = "/athena/cayuga_0014/scratch/kch4018/abm-files/ABM_Validation/SCM_results_exhaustion"   # new dir: prior changed, don't resume SCM_results/*/abc.db
+OUT = "/athena/cayuga_0014/scratch/kch4018/abm-files/ABM_Validation/SCM_results"   
 PRIOR_CHECK_ONLY = os.environ.get("PRIOR_CHECK_ONLY") == "1"   # 1 -> run only the prior predictive check, skip ABC
-POP_SIZE = 500                # particles per generation
-MAX_GENERATIONS = 8
+POP_SIZE = 1000               # particles per generation
+MAX_GENERATIONS = 12
 # MIN_EPSILON = 0.02
-ESS_THRESHOLD = POP_SIZE / 2  # resample if effective sample size falls below this
 MIN_ACCEPTANCE = 0.01         # stop if acceptance rate falls below this
 MAX_SIMS = 50000              # hard cap on ABM runs per patient
 N_PPC = 256                    # fresh simulations for the posterior predictive check
@@ -52,30 +51,40 @@ KEYS = ["Cancer_cells", "M1_like", "M2_like", "CD8_Effector", "CD8_Exhausted",
 # Rate constants are sampled as log10(value) because they span decades.
 # Initial-count bounds sum to 850 so they fit the 30x30 grid.
 
-# Using 13 parameters from the sensitivity analysis where median_ST > 0.05
+# Parameters from the sensitivity analysis (ABC-matched ranges, new CD8 counting), plus the 2 seeding
+# fractions; initial counts are in FIXED. After the antigen-driven exhaustion SA, PDL1_baseline_mean and
+# k_PD1_upregulation (ST at noise floor) were swapped for TCD4_Treg_frac and TCD8_div_limit_effector.
 
 PRIOR = {
-    "N_tumor_init": (100, 140), 
-    "N_CD8_init": (10, 40), 
-    "N_CD4_init": (40, 70),
-    "N_Mac_init": (25,45), 
-    "N_MDSC_init": (10, 30),
-    "log10_CancerCell_progGrowthRate": (-7, -6),
-    "log10_CancerCell_stemGrowthRate": (-7, -6),
     "how_exhausted": (0.6, 1),
-    "log10_k_TCD8_rec": (-8, -5),  
-    "log10_k_TCD4_rec": (-8, -6),
+    "log10_k_TCD8_rec": (-8, -5),
+    "log10_k_TCD4_rec": (-7.5, -5.5),   # shifted from (-8,-6): 9p posterior dense at -6, nothing below -7.2
     "log10_k_TCR_activation": (-6, -4),
-    "M1_M2_rec_ratio": (1, 2),   # M1:M2 recruitment ratio (literature 1.3:1)
-    "TCD8_moveProb": (0.5, 1),
-    "log10_cd8_commitment_delay": (3, 7),
-    "log10_k_Mac_rec": (-10, -8),
-    "PDL1_baseline_mean": (0, 1),
-    "log10_k_PDL1_upregulation": (-8, -6),
-    "log10_TCD4_death_rate": (-6, -5),
-    "exhaustion_threshold_eff": (0.1, 0.35),   # default 0.3; boundary for being counted exhausted; max < term min
-    "exhaustion_threshold_term": (0.4, 0.8),   # default 0.70; proliferation arrest; must stay > exhaustion_threshold_eff
-    "log10_k_PD1_signaling": (-6, -4),         # default 2e-5
+    "TCD4_Treg_frac": (0, 0.5),        # SA: main driver of CD4_Treg (ST 0.38); widened from 0.4 (9p posterior cut off at 0.4)
+    "log10_k_PD1_signaling": (-7, -4),
+    "log10_k_TCD8_killing": (-7, -4.5),    # lower bound from -6.5 (progenitor-exhausted cells keep killing); CD8 kill rate per attempt (default 1.16e-5 /s = 1/day, log10 -4.94)
+    "log10_k_terminal_commit": (-6.5, -4.9),  # progenitor-exhausted -> terminal; mean ~37 d to 1 d (default 5 d, log10 -5.64); widened from -6.1 (progex prior check leaned slow)
+}
+# Cut from 17 to 9 (17-param run: ESS 1000 -> 91 -> 11, posterior ~ prior). Dropped, at params.py defaults:
+# M1_M2_rec_ratio, TCD8_moveProb, TCD8_div_limit_effector, TCD4_death_rate, MDSC_supp_max, f_CD4_init_diff.
+# stemGrowthRate and k_Mac_rec defaults lie outside their former priors -> fixed at prior midpoints below.
+# progex prior check: cd8_commitment_delay dropped (weak effect, flat 9p posterior) -> params.py default 5 d.
+
+# Parameters dropped from PRIOR whose params.py default lies outside the range the ABC explored:
+# fixed at the earlier BIOKEY_1 posterior median instead (log10 = -6.98; default 1e-5).
+FIXED = {
+    "k_PDL1_upregulation": 10 ** -6.98,
+    "f_CD8_init_exhausted": 0.5,   # swapped out for f_CD8_rec_primed; never shifted tumor persistence or exhaustion much
+    "f_CD8_rec_primed": 0.0,       # primed recruits did not break the CD8/tumor coupling in testing; off
+    "CancerCell_stemGrowthRate": 10 ** -6.5,   # former prior (-7,-6) midpoint; default log10 -5.66
+    "CancerCell_progGrowthRate": 10 ** -6.5,   # former prior (-7,-6) midpoint; fixed after 9p run (flat posterior, no output effect: progenitors divide <1x in 25 d)
+    "k_Mac_rec": 10 ** -9,                     # former prior (-10,-8) midpoint; default log10 -6.6
+    # Initial counts fixed at the midpoints of their former prior ranges (barely narrowed in the 20-param run)
+    "N_tumor_init": 120,
+    "N_CD8_init": 25,
+    "N_CD4_init": 55,
+    "N_Mac_init": 35,
+    "N_MDSC_init": 20,
 }
 
 prior = pyabc.Distribution(**{k: pyabc.RV("uniform", lo, hi - lo) for k, (lo, hi) in PRIOR.items()})
@@ -88,8 +97,9 @@ def to_params(par):
         if k.startswith("log10_"):
             out[k[6:]] = 10 ** par[k]
         else:
-            out[k] = int(round(par[k])) if "init" in k else par[k]
+            out[k] = int(round(par[k])) if k.startswith("N_") or k == "TCD8_div_limit_effector" else par[k]
 
+    out.update(FIXED)
     return out
 
 
@@ -293,7 +303,8 @@ def prior_predictive_check(obs, d):
     with Pool(N_PROCS) as pool:
         sims = pd.DataFrame(pool.map(model, draws))
     sims = sims[(sims >= 0).all(axis=1)]
-    sims.to_csv(os.path.join(d, "prior_predictive_simulations.csv"), index=False)
+    pd.concat([pd.DataFrame(draws).loc[sims.index].add_prefix("par_"), sims], axis=1).to_csv(
+        os.path.join(d, "prior_predictive_simulations.csv"), index=False)
     summary = pd.DataFrame({"observed": pd.Series(obs), "min": sims.min(),
                             "q05": sims.quantile(0.05), "median": sims.median(),
                             "q95": sims.quantile(0.95), "max": sims.max()})
@@ -320,16 +331,9 @@ def fit_patient(pid, obs):
             model,
             prior,
             distance,
-            population_size=pyabc.AdaptivePopulationSize(
-                start_nr_particles=POP_SIZE,
-                max_population_size=1000,
-                min_population_size=POP_SIZE
-            ),
-            # LocalTransition: per-particle kernel from its nearest neighbours instead of one
-            # global Gaussian -> proposals track the posterior shape, which limits weight collapse
-            transitions=pyabc.LocalTransition(k_fraction=0.25),
-            # median-based schedule: shrinks epsilon faster, so weights do less corrective work
-            eps=pyabc.QuantileEpsilon(alpha=0.5),
+            population_size=pyabc.ConstantPopulationSize(POP_SIZE),  
+            transitions=pyabc.MultivariateNormalTransition(),
+            eps=pyabc.QuantileEpsilon(alpha=0.7),
             sampler=pyabc.sampler.MulticoreEvalParallelSampler(
                 n_procs=N_PROCS
             )
@@ -452,6 +456,23 @@ def fit_patient(pid, obs):
     summary = pd.DataFrame({"observed": pd.Series(obs), "pred_median": med, "pred_q05": lo, "pred_q95": hi})
     summary["inside_90"] = (summary.observed >= summary.pred_q05) & (summary.observed <= summary.pred_q95)
     summary.to_csv(os.path.join(d, "ppc_summary.csv"))
+
+    # PPC interval plot (from inspect_database.ipynb): categories sorted by |observed - median|
+    s = summary.assign(abs_error=(summary.observed - summary.pred_median).abs()).sort_values("abs_error", ascending=False)
+    y = np.arange(len(s))
+    plt.figure(figsize=(8, 5))
+    plt.hlines(y, s.pred_q05, s.pred_q95, color="steelblue", linewidth=4, alpha=0.7, label="90% PPC interval")
+    plt.scatter(s.pred_median, y, color="navy", s=80, zorder=3, label="Posterior median")
+    plt.scatter(s.observed, y, color=np.where(s.inside_90, "green", "red"), marker="D", s=80, zorder=4, label="Observed")
+    plt.yticks(y, s.index)
+    plt.xlabel("Cell Fraction")
+    plt.ylabel("Cell Type")
+    plt.title("Posterior Predictive Check")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(os.path.join(d, "ppc_intervals.png"), dpi=150)
+    plt.close()
+
     print(summary)
     print(f"{pid}: {h.total_nr_simulations} sims, final eps {pops.epsilon.iloc[-1]:.3f}, "
           f"PPC coverage {summary.inside_90.mean():.2f}")
@@ -462,25 +483,6 @@ if __name__ == "__main__":
     print("Starting script", flush=True)
     print("N_PROCS =", N_PROCS, flush=True)
 
-
-    # start = time.time()
-    # test_par = prior.rvs()
-    # model(test_par)
-    # print(f"Wall time = {time.time() - start:.1f} s")
-
-    # cProfile.runctx(
-    #     "model(test_par)",
-    #     globals(),
-    #     locals(),
-    #     "profile.out"
-    # )
-
-    # stats = pstats.Stats("profile.out")
-    # stats.sort_stats("cumtime")
-    # stats.print_stats(30)
-
-    # sys.exit()
-    ####
     data = pd.read_csv(DATA)
     data[KEYS] = data[KEYS].div(data[KEYS].sum(axis=1), axis=0)   # renormalise over the nine categories
     rows = [int(sys.argv[1])] if len(sys.argv) > 1 else range(len(data))
