@@ -483,6 +483,15 @@ if __name__ == "__main__":
     print("Starting script", flush=True)
     print("N_PROCS =", N_PROCS, flush=True)
 
+    # Move this job's SLURM log (slurm_abc.sh: logs/abc_%A_%a.out) to the top of OUT. Done at the start so
+    # crashed/cancelled runs are filed too; a same-filesystem rename keeps SLURM writing to the moved file.
+    job, task = os.environ.get("SLURM_ARRAY_JOB_ID"), os.environ.get("SLURM_ARRAY_TASK_ID")
+    log = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs", f"abc_{job}_{task}.out")
+    if job and os.path.exists(log):
+        os.makedirs(OUT, exist_ok=True)
+        os.rename(log, os.path.join(OUT, os.path.basename(log)))
+        print(f"Log moved to {OUT}", flush=True)
+
     data = pd.read_csv(DATA)
     data[KEYS] = data[KEYS].div(data[KEYS].sum(axis=1), axis=0)   # renormalise over the nine categories
     rows = [int(sys.argv[1])] if len(sys.argv) > 1 else range(len(data))
