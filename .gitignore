@@ -29,6 +29,9 @@
 # ABM Validation files
 **/*_run
 **/SCM_results
+**/SCM*
 **/Bassez_counts
 **/*.ipynb
 **/*.out
+**/*.Rmd
+**/*.css
