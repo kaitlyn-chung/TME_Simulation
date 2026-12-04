@@ -183,7 +183,10 @@ class CancerCell(Agent):
         # Daughter inherits the same PDL1 expressions as parent
         daughter.pdl1 = max(0.0, min(1.0, random.gauss(self.pdl1, P.PDL1_baseline_sd * 0.5)))
         
-        # If subtype is PROGENITOR, initialize divisions_done = 0 by default.
+        # Progenitor -> progenitor: daughter shares the parent's division count (parent increments after),
+        # so CancerCell_progDivMax caps the clone. Progenitors born from a stem cell start at 0.
+        if subtype == CancerSubtype.PROGENITOR and self.subtype == CancerSubtype.PROGENITOR:
+            daughter.divisions_done = self.divisions_done + 1
         if self.model.grid.is_cell_empty(new_pos):
             self.model.grid.place_agent(daughter, new_pos)
             self.model.schedule.add(daughter)
@@ -524,6 +527,7 @@ class CD8TCell(Agent):
         # Reset parent's IL-2 accumulator and record division
         self.IL2_accum = 0.0
         self.divisions_done += 1
+        daughter.divisions_done = self.divisions_done   # shared replicative history: div limit caps the clone, not each cell
         self.time_since_last_div = 0.0
 
     def _choose_weighted_position(self, neighbors):
@@ -864,11 +868,11 @@ class CD4TCell(Agent):
         new_pos = random.choice(empty)
         daughter = CD4TCell(self.model._next_id(), self.model, diff_state = self.diff_state)
         daughter.activation_age = max(self.activation_age, P.cd4_commitment_delay)
-        daughter.divisions_done = self.divisions_done
         self.model.grid.place_agent(daughter, new_pos)
         self.model.schedule.add(daughter)
 
         self.divisions_done += 1
+        daughter.divisions_done = self.divisions_done   # shared replicative history (was parent's count before increment)
         self.time_since_last_div = 0.0
    
     def _choose_weighted_position(self, neighbors, field):
