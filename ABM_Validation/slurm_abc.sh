@@ -4,6 +4,7 @@
 #SBATCH --array=0
 #SBATCH --cpus-per-task=100
 #SBATCH --mem=32G
+#SBATCH --time=2-00:00:00
 #SBATCH --partition=scu-cpu
 #SBATCH --output=/athena/cayuga_0014/scratch/kch4018/abm-files/ABM_Validation/logs/abc_%A_%a.out
 
